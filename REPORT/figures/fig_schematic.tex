@@ -1,0 +1,126 @@
+\begin{tikzpicture}[
+  font=\scriptsize,
+  >=latex,
+  sw/.style={draw, thick, fill=blue!6, minimum width=0.66cm, minimum height=0.42cm, rounded corners=1pt},
+  blk/.style={draw, thick, fill=gray!8, rounded corners=2pt, align=center},
+  drv/.style={draw, semithick, fill=orange!12, rounded corners=1.5pt, align=center},
+  dot/.style={circle, fill=black, inner sep=1.1pt}
+]
+  % Input source
+  \draw[thick] (0,0) circle (0.35cm);
+  \node at (0,0.14) {$+$};
+  \node at (0,-0.14) {$-$};
+  \node[left, align=right] at (-0.40,0) {$V_{\mathrm{in}}$\\$5\text{--}12\,$V};
+
+  % Input top rail and bottom ground rail
+  \draw[thick] (0,0.35) -- (0,2.55) -- (6.00,2.55);
+  \draw[thick] (0,-0.35) -- (0,-2.55) -- (13.35,-2.55);
+
+  % Input capacitor C_in
+  \draw[thick] (1.05,2.55) -- (1.05,0.16);
+  \draw[thick] (0.80,0.16) -- (1.30,0.16);
+  \draw[thick] (0.80,-0.08) -- (1.30,-0.08);
+  \draw[thick] (1.05,-0.08) -- (1.05,-2.55);
+  \node[dot] at (1.05,2.55) {};
+  \node[dot] at (1.05,-2.55) {};
+  \node[right, align=left, font=\tiny] at (1.30,0.04) {$C_{\mathrm{in}}$\\$120\,\mu\mathrm{F}$};
+
+  % --- Phase A Half-Bridge (Upper) ---
+  \draw[dashed, blue!50!black, rounded corners=3pt] (3.40,0.38) rectangle (6.70,2.78);
+  \node[above right, font=\tiny\bfseries, blue!60!black] at (3.42,2.78) {Phase A (Red Board 1, $0^\circ$)};
+
+  \node[sw] (QH1) at (5.35,1.98) {$Q_{H1}$};
+  \node[sw] (QL1) at (5.35,0.88) {$Q_{L1}$};
+  \draw[thick] (5.35,2.55) -- (QH1.north);
+  \draw[thick] (QH1.south) -- (QL1.north);
+  \draw[thick] (QL1.south) -- (5.35,0.48) -- (4.70,0.48) -- (4.70,-2.55);
+  \node[dot] at (5.35,2.55) {};
+  \node[dot] at (4.70,-2.55) {};
+
+  \node[drv, minimum width=1.12cm, minimum height=0.86cm, font=\tiny] (DRV1) at (4.10,1.43) {IR2181\\Driver A};
+  \draw[->] (DRV1.east) |- (QH1.west);
+  \draw[->] (DRV1.east) |- (QL1.west);
+
+  % Switch node A & Inductor L1
+  \node[dot] (SW1) at (5.35,1.43) {};
+  \draw[thick] (SW1) -- (7.25,1.43);
+  \node[above, font=\tiny, fill=white, inner sep=1pt] at (6.15,1.48) {$v_{\mathrm{sw},A}$};
+  \foreach \k in {0,1,2,3} {
+    \draw[thick] ({7.25+0.40*\k},1.43) arc (180:0:0.20 and 0.22);
+  }
+  \draw[thick] (8.85,1.43) -- (10.25,1.43);
+  \node[above, align=center] at (8.05,1.68) {$L_1 \approx 310\,\mu\mathrm{H}$ (calc.)\\(T225-26B, $\approx 85\,\mathrm{m}\Omega$)};
+  \draw[->, blue!75!black, semithick] (9.20,1.64) -- (9.85,1.64) node[midway, above, font=\tiny] {$i_{L1}$};
+
+  % --- Phase B Half-Bridge (Lower) ---
+  \draw[dashed, teal!60!black, rounded corners=3pt] (3.40,-2.28) rectangle (6.70,0.12);
+  \node[above right, font=\tiny\bfseries, teal!65!black, fill=white, inner sep=1pt] at (3.48,-2.24) {Phase B (Red Board 2, $180^\circ$)};
+
+  \node[sw] (QH2) at (6.00,-0.55) {$Q_{H2}$};
+  \node[sw] (QL2) at (6.00,-1.65) {$Q_{L2}$};
+  \draw[thick] (6.00,2.55) -- (6.00,-0.34);
+  \draw[thick] (QH2.south) -- (QL2.north);
+  \draw[thick] (QL2.south) -- (6.00,-2.55);
+  \node[dot] at (6.00,-2.55) {};
+
+  \node[drv, minimum width=1.12cm, minimum height=0.86cm, font=\tiny] (DRV2) at (4.10,-1.10) {IR2181\\Driver B};
+  \draw[->] (DRV2.east) |- (QH2.west);
+  \draw[->] (DRV2.east) |- (QL2.west);
+
+  % Switch node B & Inductor L2
+  \node[dot] (SW2) at (6.00,-1.10) {};
+  \draw[thick] (SW2) -- (7.25,-1.10);
+  \node[above, font=\tiny, fill=white, inner sep=1pt] at (6.68,-1.04) {$v_{\mathrm{sw},B}$};
+  \foreach \k in {0,1,2,3} {
+    \draw[thick] ({7.25+0.40*\k},-1.10) arc (180:0:0.20 and 0.22);
+  }
+  \draw[thick] (8.85,-1.10) -- (10.25,-1.10);
+  \node[below, align=center] at (8.05,-1.20) {$L_2 \approx 310\,\mu\mathrm{H}$ (calc.)\\(T225-26B, $\approx 85\,\mathrm{m}\Omega$)};
+  \draw[->, teal!75!black, semithick] (9.20,-0.88) -- (9.85,-0.88) node[midway, above, font=\tiny] {$i_{L2}$};
+
+  % Summing output node
+  \draw[thick] (10.25,1.43) -- (10.25,-1.10);
+  \node[dot] at (10.25,0.16) {};
+  \draw[thick] (10.25,0.16) -- (13.35,0.16);
+  \node[above, font=\scriptsize] at (11.75,0.22) {$V_{\mathrm{out}}$ ($1\text{--}2\,$V)};
+
+  % Output Capacitor Bank (6x220 uF + 60 uF ceramic = 1380 uF)
+  \draw[thick] (11.15,0.16) -- (11.15,-0.98);
+  \draw[thick] (10.90,-0.98) -- (11.40,-0.98);
+  \draw[thick] (10.90,-1.22) -- (11.40,-1.22);
+  \draw[thick] (11.15,-1.22) -- (11.15,-2.55);
+  \node[dot] at (11.15,0.16) {};
+  \node[dot] at (11.15,-2.55) {};
+  \node[right, align=left, font=\tiny] at (11.38,-1.10) {$C_{\mathrm{out}}$\\$6{\times}220\,\mu\mathrm{F}$\\$+60\,\mu\mathrm{F}$};
+
+  % Electronic Load (5-10 A)
+  \draw[thick] (13.35,0.16) -- (13.35,-0.62);
+  \draw[thick, fill=white] (12.95,-0.62) rectangle (13.75,-1.62);
+  \node[align=center, font=\tiny] at (13.35,-1.12) {DC\\Load\\$5\text{--}10\,$A};
+  \draw[thick] (13.35,-1.62) -- (13.35,-2.55);
+
+  % --- Digital Controller Block (STM32G474RE) below ground rail ---
+  \node[blk, fill=green!7, draw=green!50!black, minimum width=9.4cm, minimum height=1.35cm, inner sep=4pt] (MCU) at (8.55,-3.95) {%
+    \textbf{STM32G474RE (NUCLEO-G474RE, $170\,\mathrm{MHz}$)}\\[2pt]
+    ADC1 (\texttt{PA0}, 12-bit, $100\,$kHz) $\to$ 2-Stage IIR ($\alpha{=}\frac{1}{32}$)\\
+    $\to$ Voltage PI ($K_p{=}0.001, K_i{=}0.120$) $\to$ HRTIM1 ($180^\circ$, $200\,$ns DT)
+  };
+
+  % Voltage sense feedback path routed cleanly OUTSIDE to the right of DC Load
+  \node[dot] at (13.35,0.16) {};
+  \draw[->, red!75!black, thick] (13.35,0.16) -- (14.25,0.16) -- (14.25,-3.95) -- (MCU.east);
+  \node[right, font=\tiny, align=left, red!75!black] at (14.30,-1.90) {1:1 sense\\to \texttt{PA0}};
+
+  % Gate PWM lines routed cleanly to the LEFT of MCU.west (which is at x=3.85)
+  \draw[->, blue!75!black, thick] (MCU.west) ++(0,0.22) -- (2.35,-3.73) -- (2.35,1.43) -- (DRV1.west);
+  \node[above, font=\tiny, align=center, blue!75!black, fill=white, inner sep=1pt] at (2.82,1.50) {\texttt{PA8/9}};
+
+  \draw[->, teal!75!black, thick] (MCU.west) ++(0,-0.22) -- (2.85,-4.17) -- (2.85,-1.10) -- (DRV2.west);
+  \node[above, font=\tiny, align=center, teal!75!black, fill=white, inner sep=1pt] at (2.85,-0.92) {\texttt{PA10/11}\\($180^\circ$)};
+
+  % Ground symbol
+  \draw[thick] (0,-2.55) -- (0,-2.82);
+  \draw[thick] (-0.28,-2.82) -- (0.28,-2.82);
+  \draw[thick] (-0.18,-2.94) -- (0.18,-2.94);
+  \draw[thick] (-0.08,-3.06) -- (0.08,-3.06);
+\end{tikzpicture}

@@ -1,0 +1,20 @@
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(ARM_GCC_BIN "$ENV{ARM_GCC_BIN}" CACHE PATH "Directory containing the Arm GNU toolchain")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES ARM_GCC_BIN)
+
+if(ARM_GCC_BIN)
+    find_program(CMAKE_C_COMPILER arm-none-eabi-gcc PATHS "${ARM_GCC_BIN}" NO_DEFAULT_PATH REQUIRED)
+elseif(CMAKE_HOST_APPLE)
+    find_program(CMAKE_C_COMPILER arm-none-eabi-gcc
+        HINTS "/Applications/ArmGNUToolchain/13.3.rel1/arm-none-eabi/bin" REQUIRED)
+else()
+    find_program(CMAKE_C_COMPILER arm-none-eabi-gcc REQUIRED)
+endif()
+
+get_filename_component(_arm_gcc_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+set(CMAKE_ASM_COMPILER "${CMAKE_C_COMPILER}")
+find_program(CMAKE_OBJCOPY arm-none-eabi-objcopy PATHS "${_arm_gcc_bin}" NO_DEFAULT_PATH REQUIRED)
+find_program(CMAKE_SIZE arm-none-eabi-size PATHS "${_arm_gcc_bin}" NO_DEFAULT_PATH REQUIRED)
+find_program(CMAKE_NM arm-none-eabi-nm PATHS "${_arm_gcc_bin}" NO_DEFAULT_PATH REQUIRED)

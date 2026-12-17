@@ -1,0 +1,23 @@
+/build/
+/tools/*.zip
+/docs/*.pdf
+/docs/*_reference.txt
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.idea/
+
+# LaTeX build artifacts
+REPORT/*.aux
+REPORT/*.log
+REPORT/*.out
+REPORT/*.fls
+REPORT/*.fdb_latexmk
+REPORT/*.synctex.gz
+REPORT/missfont.log
+
+# Local-only presentation & course reference materials (do not publish)
+/PRESENTATION/
+/reference_boards/
+REPORT/reference materials/

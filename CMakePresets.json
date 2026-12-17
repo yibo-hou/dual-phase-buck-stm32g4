@@ -1,0 +1,63 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "FIXED_DUTY",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/FIXED_DUTY",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "CONTROL_MODE": "FIXED_DUTY" }
+    },
+    {
+      "name": "SINGLE_VOLTAGE_PI",
+      "inherits": "FIXED_DUTY",
+      "binaryDir": "${sourceDir}/build/SINGLE_VOLTAGE_PI",
+      "cacheVariables": { "CONTROL_MODE": "SINGLE_VOLTAGE_PI" }
+    },
+    {
+      "name": "DUAL_VOLTAGE_PI",
+      "inherits": "FIXED_DUTY",
+      "binaryDir": "${sourceDir}/build/DUAL_VOLTAGE_PI",
+      "cacheVariables": { "CONTROL_MODE": "DUAL_VOLTAGE_PI" }
+    },
+    {
+      "name": "DUAL_FIXED_DUTY",
+      "inherits": "FIXED_DUTY",
+      "binaryDir": "${sourceDir}/build/DUAL_FIXED_DUTY",
+      "cacheVariables": { "CONTROL_MODE": "DUAL_FIXED_DUTY" }
+    },
+    {
+      "name": "DUAL_VOLTAGE_PI_80KHZ",
+      "inherits": "DUAL_VOLTAGE_PI",
+      "binaryDir": "${sourceDir}/build/DUAL_VOLTAGE_PI_80KHZ",
+      "cacheVariables": { "CONTROL_PWM_HZ": "80000" }
+    },
+    {
+      "name": "DUAL_VOLTAGE_PI_100KHZ",
+      "inherits": "DUAL_VOLTAGE_PI",
+      "binaryDir": "${sourceDir}/build/DUAL_VOLTAGE_PI_100KHZ",
+      "cacheVariables": { "CONTROL_PWM_HZ": "100000" }
+    },
+    {
+      "name": "DUAL_FIXED_DUTY_80KHZ",
+      "inherits": "DUAL_FIXED_DUTY",
+      "binaryDir": "${sourceDir}/build/DUAL_FIXED_DUTY_80KHZ",
+      "cacheVariables": { "CONTROL_PWM_HZ": "80000" }
+    },
+    {
+      "name": "DUAL_FIXED_DUTY_100KHZ",
+      "inherits": "DUAL_FIXED_DUTY",
+      "binaryDir": "${sourceDir}/build/DUAL_FIXED_DUTY_100KHZ",
+      "cacheVariables": { "CONTROL_PWM_HZ": "100000" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "FIXED_DUTY", "configurePreset": "FIXED_DUTY" },
+    { "name": "SINGLE_VOLTAGE_PI", "configurePreset": "SINGLE_VOLTAGE_PI" },
+    { "name": "DUAL_VOLTAGE_PI", "configurePreset": "DUAL_VOLTAGE_PI" },
+    { "name": "DUAL_FIXED_DUTY", "configurePreset": "DUAL_FIXED_DUTY" },
+    { "name": "DUAL_VOLTAGE_PI_80KHZ", "configurePreset": "DUAL_VOLTAGE_PI_80KHZ" },
+    { "name": "DUAL_VOLTAGE_PI_100KHZ", "configurePreset": "DUAL_VOLTAGE_PI_100KHZ" },
+    { "name": "DUAL_FIXED_DUTY_80KHZ", "configurePreset": "DUAL_FIXED_DUTY_80KHZ" },
+    { "name": "DUAL_FIXED_DUTY_100KHZ", "configurePreset": "DUAL_FIXED_DUTY_100KHZ" }
+  ]
+}

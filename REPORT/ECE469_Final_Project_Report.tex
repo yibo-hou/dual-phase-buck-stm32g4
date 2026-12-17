@@ -1,0 +1,410 @@
+\documentclass[journal]{IEEEtran}
+\renewcommand{\ttdefault}{cmtt}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\interdisplaylinepenalty=2500
+\setlength{\textfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{3pt}
+\setlength{\belowcaptionskip}{0pt}
+\renewcommand{\topfraction}{0.92}
+\renewcommand{\dbltopfraction}{0.92}
+\renewcommand{\textfraction}{0.08}
+
+\begin{document}
+
+\title{Design, Digital Control, and Experimental Validation of a 100~kHz Dual-Phase Interleaved Synchronous Buck Converter}
+
+\author{Yibo~Hou and~Colin~Awe%
+\thanks{Y.~Hou and C.~Awe are with the Department of Electrical and Computer Engineering, University of Illinois Urbana-Champaign, Urbana, IL 61801 USA (ECE 469 Power Electronics Laboratory Final Project).}}
+
+\markboth{ECE 469 Power Electronics Laboratory Final Project}%
+{Hou and Awe: 100~kHz Dual-Phase Interleaved Synchronous Buck Converter}
+
+\maketitle
+
+\begin{abstract}
+This report presents the design, component sizing, numerical simulation, digital control, and experimental validation of a 100~kHz dual-phase $180^\circ$-interleaved synchronous buck converter targeting $V_{\mathrm{in}} = 5\text{--}12\;\mathrm{V}$, $V_{\mathrm{out}} = 1\text{--}2\;\mathrm{V}$, $I_{\mathrm{out}} = 5\text{--}10\;\mathrm{A}$, and peak-to-peak switching ripple within $\pm 0.02\;\mathrm{V}$ ($40\;\mathrm{mV}_{\mathrm{pp}}$). Two ECE~469 half-bridge boards are upgraded with Infineon IRLB3813 MOSFETs ($1.60\;\mathrm{m}\Omega$ typ.), paired with custom 44-turn 18~AWG Micrometals T225-26B iron-powder toroids (calculated $L_0 \approx 310\;\mu\mathrm{H}$, $256\;\mu\mathrm{H}$ at $5\;\mathrm{A}$) and a $1380\;\mu\mathrm{F}$ output bank ($6\times 220\;\mu\mathrm{F}$ electrolytic plus $60\;\mu\mathrm{F}$ ceramic). An STM32G474RE provides hardware $180^\circ$ interleaving via HRTIM1 ($2.72\;\mathrm{GHz}$ eq.), $200\;\mathrm{ns}$ dead time, hysteresis-guarded midpoint ADC1 sampling, two-stage IIR filtering, and dominant-pole PI control with $100\;\mathrm{ms}$ soft start. Across all eight boundary corners, switching ripple stays $\le 40.0\;\mathrm{mV}_{\mathrm{pp}}$, and measured power-stage efficiency across 18 operating points peaks at $81.45\%$ ($4.99\;\mathrm{V}\to 1.95\;\mathrm{V}, 5\;\mathrm{A}$).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Synchronous buck converter, dual-phase interleaving, STM32G474 HRTIM, digital PI control, iron-powder inductor, loss modeling.
+\end{IEEEkeywords}
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+% ============================================================================
+
+\IEEEPARstart{M}{odern} point-of-load (PoL) supplies for digital processors and FPGAs must step down wide-range intermediate DC buses ($5\text{--}12\;\mathrm{V}$) to $1\text{--}2\;\mathrm{V}$ at $5\text{--}10\;\mathrm{A}$ within tight ripple limits ($\le \pm 20\;\mathrm{mV}$, or $40\;\mathrm{mV}_{\mathrm{pp}}$). At $1\;\mathrm{V}, 10\;\mathrm{A}$, even a $0.5\;\mathrm{V}$ diode drop or $100\;\mathrm{m}\Omega$ resistance consumes a major share of the $10\;\mathrm{W}$ load, while covering $12\;\mathrm{V}\to 1\;\mathrm{V}$ ($8.3\%$ ideal duty) through $5\;\mathrm{V}\to 2\;\mathrm{V}$ ($40\text{--}50\%$ duty) demands wide-duty digital timing. Table~\ref{tab:specs} summarizes the target ECE~469 specifications and achieved performance of our $100\;\mathrm{kHz}$ dual-phase $180^\circ$-interleaved synchronous buck converter built on the laboratory half-bridge platform~\cite{ece469manual} and STM32G474RE MCU.
+
+% ============================================================================
+\section{Theory and Design}
+\label{sec:design}
+% ============================================================================
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.88\textwidth}{!}{\input{figures/fig_schematic.tex}}
+\caption{Complete power-stage and digital control schematic of the $100\;\mathrm{kHz}$ dual-phase $180^\circ$-interleaved synchronous buck converter using two ECE~469 Half-Bridge V7 (``Red Board'') modules~\cite{ece469manual} with IR2181 gate drivers, $6{\times}10\;\mu\mathrm{F}$ input and $3{\times}10\;\mu\mathrm{F}$ output ceramics per board, and IRLB3813 MOSFETs.}
+\label{fig:schematic}
+\end{figure*}
+
+\begin{table}[!t]
+\centering
+\caption{Project Target Specifications Versus Achieved Prototype Performance}
+\label{tab:specs}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+Parameter & Target Specification & Prototype Result \\
+\midrule
+Input voltage $V_{\mathrm{in}}$ & $5\text{--}12\;\mathrm{V}$ & $4.86\text{--}12.17\;\mathrm{V}$ verified \\
+Output voltage $V_{\mathrm{out}}$ & $1\text{--}2\;\mathrm{V}$ & $1\;\mathrm{V}$ \& $2\;\mathrm{V}$ setpoints\textsuperscript{a} \\
+Load current $I_{\mathrm{out}}$ & $5\text{--}10\;\mathrm{A}$ & $5.0, 7.5, 10.0\;\mathrm{A}$ continuous \\
+Output ripple $\Delta V_{\mathrm{out,pp}}$ & $\le \pm 0.02\;\mathrm{V}$ ($40\;\mathrm{mV}_{\mathrm{pp}}$)\textsuperscript{b} & $\le 40.0\;\mathrm{mV}_{\mathrm{pp}}$ (8/8 pass) \\
+Switching frequency $f_{\mathrm{sw}}$ & Designer choice & $100\;\mathrm{kHz}$/ph ($200\;\mathrm{kHz}$ net) \\
+Peak efficiency $\eta_{\max}$ & Maximize & $81.45\%$ ($4.99\;\mathrm{V}\to 1.95\;\mathrm{V}, 5\;\mathrm{A}$) \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\columnwidth}{\scriptsize\textsuperscript{a}Terminal $V_{\mathrm{out}}$ reads $0.84\text{--}0.94\;\mathrm{V}$ ($1\;\mathrm{V}$) and $1.78\text{--}1.96\;\mathrm{V}$ ($2\;\mathrm{V}$); analyzed in Section~\ref{sec:spec_discussion}. \textsuperscript{b}Per course guidance, $\Delta V_{\mathrm{out,pp}}$ excludes narrow switching-edge spikes.}
+\end{table}
+
+\subsection{Topology Selection}
+\label{sec:topology}
+
+Because the specification requires strictly step-down DC--DC conversion ($V_{\mathrm{out}}/V_{\mathrm{in}} \in [0.083, 0.40]$) without isolation, a buck topology minimizes switch stress and magnetics. Two refinements over a basic single-phase asynchronous buck are critical for $1\text{--}2\;\mathrm{V}$ at $10\;\mathrm{A}$:
+
+\subsubsection{Synchronous Rectification}
+At $12\;\mathrm{V} \to 1\;\mathrm{V}$ ($D \approx 8.3\%$), the low-side path conducts for $1-D \approx 91.7\%$ of the cycle. Replacing a $0.50\;\mathrm{V}$ Schottky diode (which would dissipate $(1-D)V_F I_{\mathrm{out}} \approx 4.6\;\mathrm{W}$ at $10\;\mathrm{A}$) with an actively driven low-side MOSFET cuts low-side voltage drop from $\sim 500\;\mathrm{mV}$ to $I_{\mathrm{ph}} R_{\mathrm{DS(on)}} \approx 10\;\mathrm{mV}$.
+
+\subsubsection{Dual-Phase $180^\circ$ Interleaving}
+Paralleling two half-bridges shifted by $180^\circ$ ($T_s/2 = 5\;\mu\mathrm{s}$ at $f_{\mathrm{sw}} = 100\;\mathrm{kHz}$, Fig.~\ref{fig:schematic}) provides three decisive advantages over a single $10\;\mathrm{A}$ stage. First, \emph{current splitting} limits each phase to $I_{\mathrm{ph}} = I_{\mathrm{out}}/2 \le 5\;\mathrm{A}$, halving per-core ampere-turns ($NI$) and cutting total conduction loss $2(I_{\mathrm{out}}/2)^2 R = \frac{1}{2}I_{\mathrm{out}}^2 R$ by $50\%$. Second, \emph{ripple cancellation} reduces the net output capacitor current. Per-phase inductor current ripple is
+\begin{equation}
+\Delta i_{L,\mathrm{ph}} = \frac{(V_{\mathrm{in}} - V_{\mathrm{out}}) D}{L f_{\mathrm{sw}}} = \frac{V_{\mathrm{in}} D (1 - D)}{L f_{\mathrm{sw}}}.
+\label{eq:il_ripple}
+\end{equation}
+Summing $180^\circ$-shifted phases doubles the effective ripple frequency to $2f_{\mathrm{sw}} = 200\;\mathrm{kHz}$ and scales the summed capacitor current ripple by
+\begin{equation}
+K(D) = \frac{\Delta i_{\mathrm{tot}}}{\Delta i_{L,\mathrm{ph}}} =
+\begin{cases}
+  \dfrac{1 - 2D}{1 - D}, & 0 \le D \le 0.5, \\[6pt]
+  \dfrac{2D - 1}{D}, & 0.5 < D \le 1.
+\end{cases}
+\label{eq:cancel_factor}
+\end{equation}
+Near $5\;\mathrm{V} \to 2\;\mathrm{V}$ (effective $D \approx 0.45\text{--}0.50$), $K(D) \to 0$; at $D = 0.20$ ($12\;\mathrm{V}\to 2\;\mathrm{V}$), $K(0.20) = 0.75$ cuts ripple by $25\%$. Third, \emph{input decoupling relief} lowers input capacitor RMS current from $I_{\mathrm{out}}\sqrt{D(1-D)}$ to $I_{\mathrm{out}}\sqrt{(D - 0.5\lfloor 2D\rfloor)(0.5\lceil 2D\rceil - D)}$, easing stress on the $120\;\mu\mathrm{F}$ input ceramics. The doubled switch and driver count is readily accommodated using two Red Boards~\cite{ece469manual} driven by one STM32G474RE.
+
+\subsection{Switch Selection, Gate Drive, and Dead-Time Design}
+\label{sec:switches}
+
+Stock Red Board V7 modules use $100\;\mathrm{V}$ IRFI1310N MOSFETs ($R_{\mathrm{DS(on),\max}} = 36\;\mathrm{m}\Omega$~\cite{irfi1310n}), which would dissipate $2 \times 5^2 \times 0.036 = 1.80\;\mathrm{W}$ at $10\;\mathrm{A}$. Upgrading all four switches to \textbf{Infineon IRLB3813} ($30\;\mathrm{V}$, $260\;\mathrm{A}$, $R_{\mathrm{DS(on)}} = 1.60\;\mathrm{m}\Omega$ typ.\ / $1.95\;\mathrm{m}\Omega$ max.\ at $V_{\mathrm{GS}} = 10\;\mathrm{V}$~\cite{irlb3813}) provides a $2.5\times$ voltage safety factor over $V_{\mathrm{in,\max}} = 12\;\mathrm{V}$ and cuts combined MOSFET channel loss below $0.10\;\mathrm{W}$ ($>18\times$ reduction). However, its large silicon die carries high input capacitance ($C_{\mathrm{iss}} = 8420\;\mathrm{pF}$, $Q_g = 57\;\mathrm{nC}$ typ.\ at $4.5\;\mathrm{V}$, $Q_{\mathrm{rr}} = 22\;\mathrm{nC}$~\cite{irlb3813}), lengthening transitions under the onboard IR2181 drivers ($1.9/2.3\;\mathrm{A}$, $t_{\mathrm{on}}/t_{\mathrm{off}} = 180/220\;\mathrm{ns}$, $MT \le 35\;\mathrm{ns}$~\cite{ir2181}) and causing switching/ringing losses to grow with $V_{\mathrm{in}}$ at $100\;\mathrm{kHz}$.
+
+From IRLB3813 switching times ($t_{d(\mathrm{on})} = 36\;\mathrm{ns}$, $t_{d(\mathrm{off})} = 33\;\mathrm{ns}$, $t_f = 60\;\mathrm{ns}$~\cite{irlb3813}), minimum device dead time is
+\begin{equation}
+t_{d,\min} = (t_{d(\mathrm{off})} + t_f) - t_{d(\mathrm{on})} = (33 + 60) - 36 = 57\;\mathrm{ns}.
+\label{eq:dt_min}
+\end{equation}
+Including the $35\;\mathrm{ns}$ driver skew and external gate resistance margin, we configured a symmetric \textbf{$200\;\mathrm{ns}$ hardware dead time} in HRTIM1 (\texttt{DTEN}, $272$ ticks at $1.36\;\mathrm{GHz}$~\cite{stm32rm}); same-leg $V_{\mathrm{GS,H}}$ vs.\ $V_{\mathrm{GS,L}}$ waveforms were not separately captured on the bench. Body-diode conduction ($V_{\mathrm{SD}} \approx 0.90\;\mathrm{V}$) for $2t_d = 400\;\mathrm{ns}/10\;\mu\mathrm{s}$ adds $P_{\mathrm{dt}} \approx 0.36\;\mathrm{W}$ at $10\;\mathrm{A}$ and reduces effective duty by $t_d f_{\mathrm{sw}} = 2.0\%$.
+
+\subsection{Passive Component Sizing}
+\label{sec:passives}
+
+\subsubsection{Inductor Design and Anti-Saturation Verification}
+To guarantee deep CCM operation and soft-saturation immunity, we wound two identical toroids on \textbf{Micrometals T225-26B} iron-powder cores ($\mu_0 = 75$, $A_L = 160\;\mathrm{nH/N}^2 \pm 10\%$, $\ell_e = 14.6\;\mathrm{cm}$, $A_e = 2.59\;\mathrm{cm}^2$, $\mathrm{MLT} = 9.21\;\mathrm{cm}$~\cite{micrometals}). Targeting $L_0 \approx 300\;\mu\mathrm{H}$,
+\begin{equation}
+N = \sqrt{\frac{L_0}{A_L}} = \sqrt{\frac{300{,}000}{160}} = 43.3 \;\Longrightarrow\; N = 44\;\text{turns},
+\label{eq:turns}
+\end{equation}
+giving calculated $L_0 = 309.8\;\mu\mathrm{H}$ ($\pm 10\%$). Wound in a single layer with 18~AWG wire ($20.95\;\mathrm{m}\Omega/\mathrm{m}$, $4.05\;\mathrm{m}$), calculated winding resistance is $\mathrm{DCR} \approx 85\;\mathrm{m}\Omega$ cold ($\approx 88\;\mathrm{m}\Omega$ warm); neither $L_0$ nor $\mathrm{DCR}$ was directly measured on an LCR meter, so bench ripple (Fig.~\ref{fig:hw_verify}(c)) and duty cross-checks~\eqref{eq:duty_check} verify consistency. Using the Micrometals $-26$ curve fit~\cite{micrometals} (Fig.~\ref{fig:inductor_bias}), at $I_{\mathrm{ph}} = 5.0\;\mathrm{A}$ ($H = 18.9\;\mathrm{Oe}$) the core retains \textbf{$82.6\%$ of $\mu_0$} ($L \approx 256\;\mu\mathrm{H}$), well above Micrometals' $50\%$ swing limit; even at a $10\;\mathrm{A}$ single-phase fault ($H = 37.9\;\mathrm{Oe}$), $\%\mu_0 = 60.8\%$ ($L \approx 188\;\mu\mathrm{H}$). Worst-case AC flux swing at $12\;\mathrm{V} \to 2\;\mathrm{V}$ is only $B_{\mathrm{pk}} = 7.3\;\mathrm{Gauss}$ ($<0.03\;\mathrm{W}$ core loss), while $2.2\;\mathrm{W}$/toroid copper loss at $5\;\mathrm{A}$ limits temperature rise to roughly $10^\circ\mathrm{C}$~\cite{micrometals} and aids passive current sharing.
+
+\begin{figure}[!t]
+\centering
+\resizebox{0.92\columnwidth}{!}{\input{figures/fig_inductor_bias.tex}}
+\caption{Calculated DC-bias inductance $L(I)$ and permeability $\%\mu_0$ for the custom T225-26B toroid ($N = 44$, 18~AWG, nominal $L_0 = 310\;\mu\mathrm{H}$)~\cite{micrometals}.}
+\label{fig:inductor_bias}
+\end{figure}
+
+\subsubsection{Output and Input Capacitor Bank}
+We paralleled an external bank of \textbf{six $220\;\mu\mathrm{F}$ electrolytics ($1320\;\mu\mathrm{F}$)} with the $6\times 10\;\mu\mathrm{F}$ onboard X7R ceramics ($60\;\mu\mathrm{F}$), totaling $C_{\mathrm{out,tot}} = 1380\;\mu\mathrm{F}$ (plus $120\;\mu\mathrm{F}$ onboard $100\;\mathrm{V}$ input ceramics). At $\Delta i_{\mathrm{tot}} \le 70\;\mathrm{mA}_{\mathrm{pp}}$ ($200\;\mathrm{kHz}$), pure capacitive ripple is negligible:
+\begin{equation}
+\Delta V_C = \frac{\Delta i_{\mathrm{tot}}}{8 C_{\mathrm{out,tot}} (2 f_{\mathrm{sw}})} \approx 0.032\;\mathrm{mV}_{\mathrm{pp}},
+\label{eq:vc_ripple}
+\end{equation}
+so practical ripple is dominated by electrolytic ESR, bus ESL, and residual $100\;\mathrm{kHz}$ phase mismatch. With $L_{\mathrm{eff}} = L/2 \approx 128\;\mu\mathrm{H}$ at $5\;\mathrm{A}$/phase, the two-phase $LC$ corner is
+\begin{equation}
+f_0 = \frac{1}{2\pi\sqrt{L_{\mathrm{eff}} C_{\mathrm{out,tot}}}} \approx \frac{1}{2\pi\sqrt{128\;\mu\mathrm{H}\cdot 1.38\;\mathrm{mF}}} \approx 379\;\mathrm{Hz}.
+\label{eq:f0}
+\end{equation}
+
+\begin{table}[!t]
+\centering
+\caption{Summary of Key Power Stage and Digital Controller Components}
+\label{tab:bom}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.05}
+\begin{tabular}{@{}l >{\raggedright\arraybackslash}p{0.255\columnwidth} >{\raggedright\arraybackslash}p{0.415\columnwidth}@{}}
+\toprule
+Subsystem & Component / Setting & Key Design Parameters \\
+\midrule
+Power stage & $2{\times}$ Red Board V7~\cite{ece469manual} & Half-bridge, $3.3\;\mathrm{m}\Omega$ shunt \\
+MOSFETs ($4{\times}$) & Infineon IRLB3813~\cite{irlb3813} & $30\;\mathrm{V}$, $260\;\mathrm{A}$, $1.60\;\mathrm{m}\Omega$ typ. \\
+Drivers ($2{\times}$) & Infineon IR2181~\cite{ir2181} & $1.9/2.3\;\mathrm{A}$, $12\;\mathrm{V}$ $V_{\mathrm{CC}}$, $0.1\;\mu\mathrm{F}$ boot \\
+Inductors ($2{\times}$) & Micrometals T225-26B~\cite{micrometals} & $44$T 18~AWG, $310\;\mu\mathrm{H}$ ($256\;\mu\mathrm{H}$@5\,A, calc.), $85\;\mathrm{m}\Omega$ \\
+$C_{\mathrm{out}}$ / $C_{\mathrm{in}}$ & $6{\times}220\;\mu\mathrm{F}$ $+$ $6{\times}10\;\mu\mathrm{F}$ / $12{\times}10\;\mu\mathrm{F}$ & $1380\;\mu\mathrm{F}$ ($f_0{\approx}379\;\mathrm{Hz}$) / $120\;\mu\mathrm{F}$ ($100\;\mathrm{V}$) \\
+MCU / PWM & STM32G474RE~\cite{stm32rm} (\texttt{PA8--11}) & $170\;\mathrm{MHz}$, HRTIM1 $2.72\;\mathrm{GHz}$, $180^\circ$, $200\;\mathrm{ns}$ DT, $D{\in}[3,75]\%$ \\
+Sense / PI & \texttt{PA0} (1:1 ADC1, 12-bit) & 2-stage IIR ($\alpha{=}\frac{1}{32}$), $K_p{=}0.001$, $K_i{=}0.120$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Digital Control Architecture (STM32G474RE)}
+\label{sec:control}
+
+Bare-metal firmware on the STM32G474RE ($170\;\mathrm{MHz}$~\cite{stm32rm}, Table~\ref{tab:bom}) executes three coordinated control functions at $100\;\mathrm{kHz}$. For \emph{HRTIM1 $180^\circ$ interleaving with $D > 50\%$ support}, the $\times 16$ DLL ($2.72\;\mathrm{GHz}$ equivalent, $\mathrm{PER} = 27{,}200$) drives Phase~A (\texttt{PA8/9}, reset on \texttt{MASTER\_PER}) and Phase~B (\texttt{PA10/11}, reset on \texttt{MASTER\_CMP1} $= \mathrm{PER}/2$). Preloading \texttt{CMP1} with independent per-timer \texttt{ResetUpdate} avoids mid-pulse Phase-B glitches up to $D_{\max} = 75\%$.
+
+For \emph{quiet-window ADC1 sampling and protection}, ADC1 ($42.5\;\mathrm{MHz}$, 12-bit, direct 1:1 on \texttt{PA0}) is triggered by \texttt{MASTER\_CMP3} at the widest midpoint between PWM edges with $22\%/28\%$ duty hysteresis, followed by a single-cycle $2.80\;\mathrm{V}$ OVP trip and a two-stage IIR filter ($\alpha = 1/32$, $-40\;\mathrm{dB/dec}$ above $\sim 500\;\mathrm{Hz}$). Finally, the \emph{dominant-pole PI loop} uses $K_p = 0.001\;\mathrm{duty/V}$, $K_i = 0.120\;\mathrm{duty/(V\cdot s)}$, conditional anti-windup, and a $100\;\mathrm{ms}$ soft start, setting crossover at $f_c \approx K_i V_{\mathrm{in}}/(2\pi) = 0.10\text{--}0.23\;\mathrm{Hz}$ (near-$90^\circ$ phase margin) to trade transient speed for steady-state noise immunity.
+
+\subsection{Numerical Circuit Simulation}
+\label{sec:simulation}
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.88\textwidth}{!}{\input{figures/fig_sim_steadystate.tex}}
+\caption{Steady-state $50\;\mathrm{ns}$-step RK4 switching simulation at $I_{\mathrm{out}} = 10\;\mathrm{A}$ with nonlinear T225-26B inductance, $200\;\mathrm{ns}$ dead-time body-diode clamping ($-0.90\;\mathrm{V}$), $85/95\;\mathrm{m}\Omega$ DCR mismatch, and $C_{\mathrm{out}} = 1380\;\mu\mathrm{F}$ ($R_{\mathrm{ESR}} = 30\;\mathrm{m}\Omega$). (a) $12\;\mathrm{V}\to 2.0\;\mathrm{V}$ ($D_{\mathrm{eff}} = 20.9\%$): $24\%$ ripple reduction ($\Delta i_{\mathrm{tot}} = 61.8\;\mathrm{mA}_{\mathrm{pp}}$, $\Delta v_{\mathrm{out,pp}} = 1.86\;\mathrm{mV}$). (b) $5\;\mathrm{V}\to 2.0\;\mathrm{V}$ ($D_{\mathrm{eff}} = 50.2\%$): $93\%$ cancellation ($\Delta i_{\mathrm{tot}} = 3.5\;\mathrm{mA}_{\mathrm{pp}}$, $\Delta v_{\mathrm{out,pp}} = 0.11\;\mathrm{mV}$).}
+\label{fig:sim_ss}
+\end{figure*}
+
+Before hardware integration, a Python $50\;\mathrm{ns}$-step RK4 switching model (nonlinear $L(i)$, $200\;\mathrm{ns}$ DT, MOSFET/shunt resistances, and $85/95\;\mathrm{m}\Omega$ winding asymmetry) and a cycle-averaged closed-loop plant model (exact 12-bit ADC, IIR, soft start, PI) evaluated converter dynamics. In steady state at $10\;\mathrm{A}$ (Fig.~\ref{fig:sim_ss}), $12\;\mathrm{V}\to 2.0\;\mathrm{V}$ ($D_{\mathrm{cmd}}=22.9\%, D_{\mathrm{eff}}=20.9\%$) cuts per-phase ripple from $81.0/74.1\;\mathrm{mA}_{\mathrm{pp}}$ by $24\%$ to $61.8\;\mathrm{mA}_{\mathrm{pp}}$ ($\Delta v_{\mathrm{out,pp}} = 1.86\;\mathrm{mV}$), whereas $5\;\mathrm{V}\to 2.0\;\mathrm{V}$ ($D_{\mathrm{eff}} = 50.2\%$, near the $K(0.5)=0$ null of~\eqref{eq:cancel_factor}) achieves $93\%$ cancellation to $3.5\;\mathrm{mA}_{\mathrm{pp}}$ ($\Delta v_{\mathrm{out,pp}} = 0.11\;\mathrm{mV}$), with $85/95\;\mathrm{m}\Omega$ mismatch producing $5.42/4.58\;\mathrm{A}$ ($5\;\mathrm{V}$) and $5.60/4.40\;\mathrm{A}$ ($12\;\mathrm{V}$) branch currents.
+
+Fig.~\ref{fig:sim_transient} highlights the bandwidth trade-off at $12\;\mathrm{V}\to 2.0\;\mathrm{V}$: soft start settles monotonically ($\tau_{\mathrm{CL}} = 1/(K_i V_{\mathrm{in}}) = 0.69\;\mathrm{s}$), but an instantaneous $5\to 10\;\mathrm{A}$ step triggers an unattenuated open-loop $LC$ dip to $0.38\;\mathrm{V}$ ($Z_0 = \sqrt{L_{\mathrm{eff}}/C_{\mathrm{out}}} \approx 0.30\;\Omega$) and $\approx 1.5\text{--}2.0\;\mathrm{s}$ integral recovery ($D: 20.4\%\to 22.8\%$). Fast-transient PoL loads would require higher loop bandwidth or inner current-mode control.
+
+\begin{figure}[!t]
+\centering
+\resizebox{0.90\columnwidth}{!}{\input{figures/fig_sim_transient.tex}}
+\caption{Cycle-averaged closed-loop simulation ($K_p=0.001, K_i=0.120$, 2-stage IIR, $100\;\mathrm{ms}$ soft start) at $12\;\mathrm{V}\to 2.0\;\mathrm{V}$: monotonic startup into $5\;\mathrm{A}$ and $5\to 10\;\mathrm{A}$ step producing a $0.38\;\mathrm{V}$ $LC$ dip and $\approx 2\;\mathrm{s}$ recovery.}
+\label{fig:sim_transient}
+\end{figure}
+
+% ============================================================================
+\section{Experimental Procedure and Hardware Verification}
+\label{sec:procedure}
+% ============================================================================
+
+\subsection{Bench Setup and Replicable Test Procedure}
+\label{sec:setup}
+
+Two IRLB3813-upgraded Half-Bridge V7 boards were paralleled at $V_{\mathrm{high}}$ and ground with short heavy-gauge cables, fed by a bench DC supply plus a separate $12\;\mathrm{V}$ IR2181 $V_{\mathrm{CC}}$ rail, and coupled through the two 44-turn T225-26B toroids to the external $6\times 220\;\mu\mathrm{F}$ output bank and a constant-current (CC) DC electronic load. The NUCLEO-G474RE drove \texttt{PA8/9} (Phase~A) and \texttt{PA10/11} (Phase~B) with direct 1:1 $V_{\mathrm{out}}$ sense into \texttt{PA0} (bypassing \texttt{Rdiv\_mid1}). After confirming $100\;\mathrm{kHz}$, $180^\circ$ phasing, and safe $v_{\mathrm{sw}}$ transitions in open-loop mode (\texttt{DUAL\_FIXED\_DUTY\_100KHZ}), we flashed the closed-loop PI firmware (\texttt{DUAL\_VOLTAGE\_PI\_100KHZ}) for $1.0\;\mathrm{V}$ and $2.0\;\mathrm{V}$ targets and recorded all $18$ combinations of $V_{\mathrm{in}} \in \{5,8,12\}\;\mathrm{V}$, $V_{\mathrm{out,nom}} \in \{1,2\}\;\mathrm{V}$, and $I_{\mathrm{out}} \in \{5.0,7.5,10.0\}\;\mathrm{A}$ (Table~\ref{tab:efficiency}) plus Tektronix MSO oscilloscope captures.
+
+\subsection{Timing, Ringing, and Interleaved Current Verification}
+\label{sec:hw_verify}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[Interleaved PWM (\texttt{PA8/10})]{\includegraphics[width=0.468\textwidth]{assets/interleave_zoom.jpeg}\label{fig:timing_zoom}}\hfil
+\subfloat[Turn-on ringing ($100\;\mathrm{ns}$/div)]{\includegraphics[width=0.468\textwidth]{assets/sw_ringing.jpeg}\label{fig:ringing}}\\[3pt]
+\subfloat[AC anti-phase ripples ($7\;\mathrm{V}$)]{\includegraphics[width=0.468\textwidth]{assets/ac_7v_phases.jpeg}\label{fig:7v_ac}}\hfil
+\subfloat[DC inductor currents ($8.36\;\mathrm{A}$)]{\includegraphics[width=0.468\textwidth]{assets/dc_7v_currents.jpeg}\label{fig:7v_dc}}
+\caption{Hardware verification at $100\;\mathrm{kHz}$: (a) CH1 (yellow, $2\;\mathrm{V}$/div, DC) is \texttt{PA8} and CH2 (cyan, $5\;\mathrm{V}$/div, DC) is \texttt{PA10} at $2\;\mu\mathrm{s}$/div, confirming $10.0\;\mu\mathrm{s}$ period, $5.0\;\mu\mathrm{s}$ ($180^\circ$) offset, and $1.52\text{--}1.58\;\mu\mathrm{s}$ gap ($\sim 34\%$ duty). (b) CH2 (cyan) logic rises $\approx 270\;\mathrm{ns}$ before CH1 (yellow) $v_{\mathrm{sw}}$ ($\sim 6\;\mathrm{V}$ bus, $100\;\mathrm{ns}$/div), showing $\approx 20\;\mathrm{MHz}$ ringing peaking at $7.80\;\mathrm{V}$ (within $30\;\mathrm{V}$ rating). (c)--(d) At $V_{\mathrm{in}}\approx 7\;\mathrm{V}$ ($4\;\mu\mathrm{s}$/div), CH1 (yellow) and CH2 (cyan) show $v_{\mathrm{sw},A}$ and $v_{\mathrm{sw},B}$; in (c) AC-coupled CH3 (magenta, $50\;\mathrm{mA}$/div) and CH4 (green, $50\;\mathrm{mA}$/div) show anti-phase $\Delta i_{L1,2} \approx 65\text{--}70\;\mathrm{mA}_{\mathrm{pp}}$, while in (d) DC-coupled CH3 (magenta, $3.64\;\mathrm{A}$) and CH4 (green, $4.72\;\mathrm{A}$) confirm CCM ($I_{\mathrm{tot}} = 8.36\;\mathrm{A}$, $\pm 13\%$ split).}
+\label{fig:hw_verify}
+\end{figure*}
+
+Fig.~\ref{fig:hw_verify}(a) confirms $100\;\mathrm{kHz}$ ($10.0\;\mu\mathrm{s}$), $180^\circ$ ($5.0\;\mu\mathrm{s}$) interleaved logic on \texttt{PA8/PA10} ($1.52\text{--}1.58\;\mu\mathrm{s}$ inter-phase gap at $\sim 34\%$ duty), while Fig.~\ref{fig:hw_verify}(b) shows a $\approx 270\;\mathrm{ns}$ driver/gate pre-charge turn-on delay and damped $\approx 20\;\mathrm{MHz}$ switch-node ringing peaking at $7.80\;\mathrm{V}$ on $\sim 6\;\mathrm{V}$ ($\sim 16\;\mathrm{V}$ scaled to $12\;\mathrm{V}$, safely within $30\;\mathrm{V}$ IRLB3813 limits). At $V_{\mathrm{in}} \approx 7\;\mathrm{V}$, AC-coupled inductor currents (Fig.~\ref{fig:hw_verify}(c)) ramp strictly $180^\circ$ out of phase at $\approx 65\text{--}70\;\mathrm{mA}_{\mathrm{pp}}$—within $\sim 10\%$ of simulation ($59\text{--}61\;\mathrm{mA}_{\mathrm{pp}}$), verifying $\approx 250\;\mu\mathrm{H}$ unsaturated inductance. DC-coupled probes (Fig.~\ref{fig:hw_verify}(d)) measure $I_{L1} = 3.64\;\mathrm{A}$ and $I_{L2} = 4.72\;\mathrm{A}$ ($I_{\mathrm{tot}} = 8.36\;\mathrm{A}$), a $\pm 13\%$ ($56\%/44\%$) passive split governed by branch resistance asymmetry under a shared PI duty command.
+
+% ============================================================================
+\section{Experimental Results and Performance Analysis}
+\label{sec:results}
+% ============================================================================
+
+\subsection{Performance Table, Efficiency Charts, and Loss Breakdown}
+\label{sec:efficiency}
+
+Table~\ref{tab:efficiency} compiles all $18$ closed-loop operating points from the lab notebook (Appendix~\ref{app:notebook}) alongside a calibrated loss model ($\eta_{\mathrm{meas}} = 100 P_{\mathrm{out}}/P_{\mathrm{in}}$, excluding the separate gate-driver bias). The model fixes estimated warm DCR ($88\;\mathrm{m}\Omega$), the observed $56\%/44\%$ current split, MOSFET/shunt resistances, and dead-time parameters while calibrating overlap ($140\;\mathrm{ns}$), lead resistances ($15\;\mathrm{m}\Omega$ output, $35\;\mathrm{m}\Omega$ input), and $V_{\mathrm{in}}^2$ ringing terms across the $18$ points ($1.69\;\mathrm{pp}$ mean absolute residual (MAR); $-2.48\;\mathrm{pp}$ mean bias at $1\;\mathrm{V}$, $5.05\;\mathrm{pp}$ max).
+
+Figs.~\ref{fig:efficiency} and~\ref{fig:ripple_loss}(b) reveal three key efficiency trends. First, \emph{efficiency is consistently higher at $2.0\;\mathrm{V}$}: at $12\;\mathrm{V}, 10\;\mathrm{A}$, measured $P_{\mathrm{loss}}$ is comparable at $1\;\mathrm{V}$ ($8.55\;\mathrm{W}$) and $2\;\mathrm{V}$ ($9.11\;\mathrm{W}$), whereas $P_{\mathrm{out}}$ doubles ($8.40\;\mathrm{W}\to 17.80\;\mathrm{W}$), raising peak efficiency from $71.88\%$ ($1\;\mathrm{V}$) to \textbf{$81.45\%$} ($4.99\;\mathrm{V}\to 1.95\;\mathrm{V}, 5\;\mathrm{A}$). Second, \emph{18~AWG winding and cable conduction dominate at $10\;\mathrm{A}$}: with $88\;\mathrm{m}\Omega$ and a $56\%/44\%$ split, estimated inductor copper loss is $(5.6^2 + 4.4^2)(0.088) = 4.46\;\mathrm{W}$ ($49\text{--}65\%$ of $P_{\mathrm{loss}}$), plus $1.7\text{--}2.6\;\mathrm{W}$ in cables and shunts, whereas IRLB3813 channel loss remains $<0.10\;\mathrm{W}$. Third, \emph{$V_{\mathrm{in}}$-dependent switching loss governs light-load scaling}: at $5\;\mathrm{A}$, raising $V_{\mathrm{in}}$ from $5\;\mathrm{V}$ to $12\;\mathrm{V}$ adds $1.67\text{--}1.76\;\mathrm{W}$ of loss via $V_{\mathrm{in}}$- and $V_{\mathrm{in}}^2$-scaled overlap, $C_{\mathrm{oss}}$, $Q_{\mathrm{rr}}$, and ringing ($0.6\text{--}2.3\;\mathrm{W}$) driven by the $8.42\;\mathrm{nF}$ gate capacitance.
+
+\begin{table*}[!t]
+\centering
+\caption{Complete 18-Point Closed-Loop Performance Table ($f_{\mathrm{sw}} = 100\;\mathrm{kHz}$ Dual-Phase Interleaved Synchronous Buck)}
+\label{tab:efficiency}
+\footnotesize
+\renewcommand{\arraystretch}{0.91}
+\setlength{\tabcolsep}{5.2pt}
+\begin{tabular}{@{}ccccccccccr@{}}
+\toprule
+Target $V_{\mathrm{out}}$ & $V_{\mathrm{in}}$ (V) & $I_{\mathrm{in}}$ (A) & $V_{\mathrm{out}}$ (V) & $I_{\mathrm{out}}$ (A) & $P_{\mathrm{in}}$ (W) & $P_{\mathrm{out}}$ (W) & $P_{\mathrm{loss}}$ (W) & $\eta_{\mathrm{meas}}$ (\%) & $\eta_{\mathrm{model}}$ (\%) & Error (pp) \\
+\midrule
+$1.0\;\mathrm{V}$ & $5.04$  & $1.27$ & $0.91$ & $5.0$  & $6.33$  & $4.55$  & $1.78$ & $71.88$ & $66.83$ & $-5.05$ \\
+$1.0\;\mathrm{V}$ & $4.86$  & $2.07$ & $0.85$ & $7.5$  & $10.09$ & $6.38$\textsuperscript{a} & $3.71$ & $63.18$ & $59.07$ & $-4.11$ \\
+$1.0\;\mathrm{V}$ & $4.93$  & $3.20$ & $0.89$ & $10.0$ & $15.76$ & $8.90$  & $6.86$ & $56.47$ & $54.48$ & $-1.99$ \\
+$1.0\;\mathrm{V}$ & $8.02$  & $0.86$ & $0.92$ & $5.0$  & $6.94$  & $4.60$  & $2.34$ & $66.28$ & $62.84$ & $-3.44$ \\
+$1.0\;\mathrm{V}$ & $7.91$  & $1.38$ & $0.87$ & $7.5$  & $10.95$ & $6.53$  & $4.42$ & $59.63$ & $57.12$ & $-2.52$ \\
+$1.0\;\mathrm{V}$ & $7.99$  & $1.96$ & $0.84$ & $10.0$ & $15.63$ & $8.40$  & $7.23$ & $53.74$ & $51.53$ & $-2.21$ \\
+$1.0\;\mathrm{V}$ & $11.99$ & $0.68$ & $0.92$ & $5.0$  & $8.14$  & $4.60$  & $3.54$ & $56.51$ & $55.86$ & $-0.65$ \\
+$1.0\;\mathrm{V}$ & $11.99$ & $1.02$ & $0.88$ & $7.5$  & $12.18$ & $6.60$  & $5.58$ & $54.19$ & $52.83$ & $-1.36$ \\
+$1.0\;\mathrm{V}$ & $11.90$ & $1.42$ & $0.84$ & $10.0$ & $16.95$ & $8.40$  & $8.55$ & $49.56$ & $48.54$ & $-1.02$ \\
+\midrule
+$2.0\;\mathrm{V}$ & $4.99$  & $2.40$ & $1.95$ & $5.0$  & $11.97$ & $9.75$  & $2.22$ & \textbf{81.45} & $79.89$ & $-1.56$ \\
+$2.0\;\mathrm{V}$ & $4.97$  & $3.90$ & $1.94$ & $7.5$  & $19.43$ & $14.55$ & $4.88$ & $74.88$ & $74.82$ & $-0.06$ \\
+$2.0\;\mathrm{V}$ & $5.03$  & $5.49$ & $1.87$ & $10.0$ & $27.64$ & $18.70$ & $8.94$ & $67.66$ & $69.61$ & $+1.95$ \\
+$2.0\;\mathrm{V}$ & $7.98$  & $1.52$ & $1.93$ & $5.0$  & $12.15$ & $9.65$  & $2.50$ & $79.42$ & $77.58$ & $-1.84$ \\
+$2.0\;\mathrm{V}$ & $7.89$  & $2.43$ & $1.92$ & $7.5$  & $19.17$ & $14.40$ & $4.77$ & $75.12$ & $73.95$ & $-1.17$ \\
+$2.0\;\mathrm{V}$ & $7.98$  & $3.38$ & $1.88$ & $10.0$ & $26.90$ & $18.80$ & $8.10$ & $69.89$ & $69.63$ & $-0.25$ \\
+$2.0\;\mathrm{V}$ & $12.17$ & $1.10$ & $1.89$ & $5.0$  & $13.34$ & $9.45$  & $3.89$ & $70.84$ & $71.78$ & $+0.94$ \\
+$2.0\;\mathrm{V}$ & $12.06$ & $1.64$ & $1.84$ & $7.5$  & $19.82$ & $13.80$ & $6.02$ & $69.63$ & $69.76$ & $+0.14$ \\
+$2.0\;\mathrm{V}$ & $11.93$ & $2.25$ & $1.78$ & $10.0$ & $26.91$ & $17.80$ & $9.11$ & $66.15$ & $66.34$ & $+0.20$ \\
+\bottomrule
+\end{tabular}
+\vspace{2pt}
+\parbox{0.96\textwidth}{\scriptsize \textsuperscript{a}Bench log recorded $6.375\;\mathrm{W}$ ($7.5\;\mathrm{A}\times 0.85\;\mathrm{V}$). $\eta_{\mathrm{meas}} = 100 P_{\mathrm{out}}/P_{\mathrm{in}}$; Error $= \eta_{\mathrm{model}} - \eta_{\mathrm{meas}}$ ($1.69\;\mathrm{pp}$ mean absolute residual).}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.93\textwidth}{!}{\input{figures/fig_efficiency.tex}}
+\caption{Measured efficiency (solid markers) and calibrated loss model (dashed) across $18$ points at $100\;\mathrm{kHz}$: (a) $2.0\;\mathrm{V}$ (peak $81.45\%$) and (b) $1.0\;\mathrm{V}$ (peak $71.88\%$).}
+\label{fig:efficiency}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\resizebox{0.93\textwidth}{!}{\input{figures/fig_ripple_loss.tex}}
+\caption{(a) CH2 cursor spans across all eight corners vs.\ the $40\;\mathrm{mV}_{\mathrm{pp}}$ spec. (b) Model-estimated loss breakdown vs.\ measured $P_{\mathrm{loss}}$ at the four $10\;\mathrm{A}$ corners ($4.46\;\mathrm{W}$ winding DCR; $0.6\text{--}2.3\;\mathrm{W}$ switching/ringing).}
+\label{fig:ripple_loss}
+\end{figure*}
+
+\subsection{Eight-Corner Checkpoint Verification and Spec Discussion}
+\label{sec:spec_discussion}
+
+\begin{figure*}[!t]
+\centering
+\subfloat[$5{\to}1\;\mathrm{V}, 5\;\mathrm{A}$ ($16.6\;\mathrm{mV}$, $22.9\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_5v_1v_5a.jpeg}\label{fig:cp_5_1_5}}\hfil
+\subfloat[$5{\to}1\;\mathrm{V}, 10\;\mathrm{A}$ ($31.6\;\mathrm{mV}$, $29.0\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_5v_1v_10a.jpeg}\label{fig:cp_5_1_10}}\\[2pt]
+\subfloat[$5{\to}2\;\mathrm{V}, 5\;\mathrm{A}$ ($20.6\;\mathrm{mV}$, $44.4\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_5v_2v_5a.jpeg}\label{fig:cp_5_2_5}}\hfil
+\subfloat[$5{\to}2\;\mathrm{V}, 10\;\mathrm{A}$ ($40.0\;\mathrm{mV}$, $48.6\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_5v_2v_10a.jpeg}\label{fig:cp_5_2_10}}\\[2pt]
+\subfloat[$12{\to}1\;\mathrm{V}, 5\;\mathrm{A}$ ($16.6\;\mathrm{mV}$, $8.8\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_12v_1v_5a.jpeg}\label{fig:cp_12_1_5}}\hfil
+\subfloat[$12{\to}1\;\mathrm{V}, 10\;\mathrm{A}$ ($23.8\;\mathrm{mV}$, $10.7\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_12v_1v_10a.jpeg}\label{fig:cp_12_1_10}}\\[2pt]
+\subfloat[$12{\to}2\;\mathrm{V}, 5\;\mathrm{A}$ ($20.6\;\mathrm{mV}$, $17.4\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_12v_2v_5a.jpeg}\label{fig:cp_12_2_5}}\hfil
+\subfloat[$12{\to}2\;\mathrm{V}, 10\;\mathrm{A}$ ($40.0\;\mathrm{mV}$, $19.0\%$)]{\includegraphics[width=0.27\textwidth]{assets/cp_12v_2v_10a.jpeg}\label{fig:cp_12_2_10}}
+\caption{All eight closed-loop boundary checkpoints ($100\;\mathrm{kHz}$, $2.0\;\mu\mathrm{s}$/div). Rows 1--2: $V_{\mathrm{in}}\approx 5\;\mathrm{V}$; rows 3--4: $V_{\mathrm{in}}\approx 12\;\mathrm{V}$. Channels: CH1 (yellow, $5\;\mathrm{V}$/div, DC) is $V_{\mathrm{in}}$, CH2 (cyan, $10\;\mathrm{mV}$/div, AC, full bandwidth, cursors \textit{a}--\textit{b}) is output ripple $\tilde{v}_{\mathrm{out}}$, CH3 (magenta, $1\;\mathrm{V}$/div, DC) is $V_{\mathrm{out}}$, and CH4 (green, $10\;\mathrm{V}$/div, DC) is \texttt{PA8} PWM. Four switching markers per $10\;\mu\mathrm{s}$ confirm $180^\circ$ interleaving; all eight corners satisfy $\Delta V_{\mathrm{out,pp}} \le 40.0\;\mathrm{mV}$.}
+\label{fig:checkpoints}
+\end{figure*}
+
+\begin{table}[!t]
+\centering
+\caption{Summary of Eight Corner Checkpoint Captures ($100\;\mathrm{kHz}$)}
+\label{tab:checkpoints}
+\renewcommand{\arraystretch}{0.92}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Corner ($V_{\mathrm{in}}/V_{\mathrm{out}}/I_{\mathrm{out}}$) & $V_{\mathrm{in}}$ (V) & $V_{\mathrm{out}}$ (V) & $D_{\mathrm{PA8}}$ (\%) & $D_{\mathrm{ideal}}$ (\%) & $\Delta V_{\mathrm{pp}}$ (mV) & Spec \\
+\midrule
+$5\;\mathrm{V} / 1\;\mathrm{V} / 5\;\mathrm{A}$   & $5.01$  & $0.927$ & $22.90$ & $18.50$ & $16.60$ & PASS \\
+$5\;\mathrm{V} / 1\;\mathrm{V} / 10\;\mathrm{A}$  & $4.99$  & $0.908$ & $29.01$ & $18.20$ & $31.60$ & PASS \\
+$5\;\mathrm{V} / 2\;\mathrm{V} / 5\;\mathrm{A}$   & $4.95$  & $1.960$ & $44.37$ & $39.60$ & $20.60$ & PASS \\
+$5\;\mathrm{V} / 2\;\mathrm{V} / 10\;\mathrm{A}$  & $5.02$  & $1.930$ & $48.57$ & $38.45$ & $40.00$ & PASS \\
+$12\;\mathrm{V} / 1\;\mathrm{V} / 5\;\mathrm{A}$  & $12.00$ & $0.940$ & $8.81$  & $7.83$  & $16.60$ & PASS \\
+$12\;\mathrm{V} / 1\;\mathrm{V} / 10\;\mathrm{A}$ & $11.90$ & $0.866$ & $10.72$ & $7.28$  & $23.80$ & PASS \\
+$12\;\mathrm{V} / 2\;\mathrm{V} / 5\;\mathrm{A}$  & $12.00$ & $1.930$ & $17.39$ & $16.08$ & $20.60$ & PASS \\
+$12\;\mathrm{V} / 2\;\mathrm{V} / 10\;\mathrm{A}$ & $11.90$ & $1.850$ & $19.01$ & $15.55$ & $40.00$ & PASS \\
+\bottomrule
+\end{tabular}%
+}
+\vspace{2pt}
+\parbox{\columnwidth}{\scriptsize $D_{\mathrm{PA8}}$: CH4 high-side duty; $D_{\mathrm{ideal}} = V_{\mathrm{out}}/V_{\mathrm{in}}$; $\Delta V_{\mathrm{pp}}$: CH2 cursor span $|a-b|$ vs.\ $40.0\;\mathrm{mV}_{\mathrm{pp}}$ spec.}
+\end{table}
+
+Fig.~\ref{fig:checkpoints} and Table~\ref{tab:checkpoints} verify all eight boundary corners:
+
+\subsubsection{Output Voltage Ripple Compliance}
+Per course criteria, $\pm 0.02\;\mathrm{V}$ ($40\;\mathrm{mV}_{\mathrm{pp}}$) governs the fundamental switching ripple, excluding narrow HF switching-edge spikes visible on $500\;\mathrm{MHz}$-bandwidth CH2. In three paired shots ($1\;\mathrm{V}/5\;\mathrm{A}$, $2\;\mathrm{V}/5\;\mathrm{A}$, $2\;\mathrm{V}/10\;\mathrm{A}$), cursors \textit{a}--\textit{b} remained at fixed spans ($16.60, 20.60, 40.00\;\mathrm{mV}$); cross-checking against the $10\;\mathrm{mV}$/div graticule confirms all eight envelopes stay $\le 40\;\mathrm{mV}_{\mathrm{pp}}$ (e.g., $\approx 22\text{--}25\;\mathrm{mV}_{\mathrm{pp}}$ at $12\;\mathrm{V}/2\;\mathrm{V}/5\;\mathrm{A}$ and $\approx 36\text{--}40\;\mathrm{mV}_{\mathrm{pp}}$ at $10\;\mathrm{A}$). Measured $100\;\mathrm{kHz}$ ripple at $2\;\mathrm{V}, 10\;\mathrm{A}$ ($36\text{--}40\;\mathrm{mV}_{\mathrm{pp}}$) exceeds lumped simulation ($0.11\text{--}1.86\;\mathrm{mV}_{\mathrm{pp}}$) because $5\;\mathrm{V}$ steady duty settles at $48.57\%$ rather than $50.2\%$, combined with unmodeled timing/current asymmetry, capacitor bank ESL, and probe ground-loop pickup.
+
+\subsubsection{Duty-Cycle Cross-Check Confirms Winding DCR}
+Across the four $10\;\mathrm{A}$ corners, excess measured duty gives an internal voltage drop
+\begin{equation}
+\Delta V_{\mathrm{int}} = V_{\mathrm{in}}\bigl(D_{\mathrm{PA8}} - D_{\mathrm{ideal}}\bigr) \approx 0.41\text{--}0.54\;\mathrm{V}.
+\label{eq:duty_check}
+\end{equation}
+Subtracting the $0.036\;\mathrm{V}$ dead-time drop yields $0.37\text{--}0.50\;\mathrm{V}$ at $5\;\mathrm{A}$/phase, consistent with $85\text{--}95\;\mathrm{m}\Omega$ winding plus shunt resistance ($5\;\mathrm{A}\times 88\;\mathrm{m}\Omega = 0.44\;\mathrm{V}$).
+
+\subsubsection{DC Output Offset and Duty-Headroom Analysis}
+Terminal $V_{\mathrm{out}}$ sits $40\text{--}220\;\mathrm{mV}$ below $1.00/2.00\;\mathrm{V}$ ($0.84\text{--}0.94\;\mathrm{V}$ and $1.78\text{--}1.96\;\mathrm{V}$). Because heavy losses across bench cables ($1.7\text{--}2.6\;\mathrm{W}$) and single-strand 18~AWG windings ($4.46\;\mathrm{W}$ at $10\;\mathrm{A}$) erode $5\;\mathrm{V}$ duty headroom, we initially suspected hitting the $75\%$ duty ceiling (\texttt{CONTROL\_DUTY\_MAX})—which indeed occurred during early $5\;\mathrm{V}$ thin-lead sag tests toward $\sim 3.0\;\mathrm{V}$ (Section~\ref{sec:troubleshooting}). However, final heavy-gauge checkpoints peak at $D_{\mathrm{PA8}} = 48.57\%$ ($<75\%$) and scale with load ($44.37\%\to 48.57\%$), showing steady-state $75\%$ clamping is inactive. The residual offset instead stems plausibly from (i) \texttt{PA0} sensing local Red Board $V_{\mathrm{mid}}$ upstream of $10\text{--}16\;\mathrm{m}\Omega$ output bus/cable $I\cdot R$ loss ($50\text{--}160\;\mathrm{mV}$ at $5\text{--}10\;\mathrm{A}$), and (ii) uncalibrated USB $V_{\mathrm{DDA}} < 3.30\;\mathrm{V}$ plus $12\;\mathrm{V}$ EMI pickup biasing \texttt{PA0} slightly high. Lower-loss cables and 14~AWG/bifilar windings with Kelvin remote sensing ($1\;\mathrm{k}\Omega/10\;\mathrm{nF}$ into \texttt{PA0}, calibrated $V_{\mathrm{DDA}}$) directly address both efficiency and droop.
+
+% ============================================================================
+\section{Troubleshooting}
+\label{sec:troubleshooting}
+% ============================================================================
+
+Five hardware and firmware issues were isolated and resolved during bench commissioning. \emph{High-Duty ($D > 50\%$) Phase-B Glitch:} Updating Timer~B preload on \texttt{MASTER\_PER} ($t=0$) corrupted Phase-B pulses once duty approached $50\%$; resetting Timer~B on \texttt{MASTER\_CMP1} ($\mathrm{PER}/2$) with independent per-timer \texttt{ResetUpdate} eliminated mid-pulse glitches up to $75\%$ duty.
+
+\emph{Closed-Loop Drift and Jitter ($>5\;\mathrm{A}$):} Open-loop operation (\texttt{DUAL\_FIXED\_DUTY}) ran stably at high current, isolating closed-loop hunting to noisy fixed-$T_s/4$ ADC sampling and excessive PI gains ($K_p=0.01, K_i=1.0$). Switching to $22\%/28\%$ hysteresis midpoint ADC triggering, a two-stage IIR filter ($\alpha=1/32$), and $K_p=0.001, K_i=0.120$ restored steady regulation.
+
+\emph{$5\;\mathrm{V}$ Rail Collapse and $75\%$ Duty Saturation:} Thin bench input leads sagged board $V_{\mathrm{high}}$ toward $\sim 3.0\;\mathrm{V}$ during heavy $5\;\mathrm{V}\to 2\;\mathrm{V}$ loading, causing cable plus 18~AWG inductor voltage drops to hit the $75\%$ duty ceiling. Replacing them with short heavy-gauge supply leads maintained $4.95\text{--}5.04\;\mathrm{V}$ at the board ($D_{\mathrm{PA8}} \le 48.57\%$).
+
+\emph{$3.3\;\mathrm{kHz}$ Oscillation at $1\;\mathrm{V}, 7\;\mathrm{A}$:} Flat inductor current waveforms ruled out converter instability and traced the oscillation to load-lead resistance pulling the electronic load input below its $\sim 0.6\;\mathrm{V}$ CC compliance threshold; short, low-resistance load cables removed the oscillation completely.
+
+\emph{\texttt{Rdiv\_mid1} Zeroing and Startup Trips:} Onboard potentiometer \texttt{Rdiv\_mid1} initially grounded \texttt{PA0} (triggering fault~6), while pre-enabled CC loads tripped startup protection. Moving to direct 1:1 \texttt{PA0} sensing ($2.80\;\mathrm{V}$ OVP) with clean startup load gating resolved both failures.
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+% ============================================================================
+
+We designed, simulated, built, and validated a $100\;\mathrm{kHz}$ dual-phase $180^\circ$-interleaved synchronous buck converter across $V_{\mathrm{in}} = 5\text{--}12\;\mathrm{V}$, $V_{\mathrm{out}} = 1\text{--}2\;\mathrm{V}$, and $I_{\mathrm{out}} = 5\text{--}10\;\mathrm{A}$. Upgrading to IRLB3813 MOSFETs cut switch conduction below $0.10\;\mathrm{W}$ at $10\;\mathrm{A}$, custom 44-turn T225-26B toroids retained $82.6\%$ $\mu_0$ at $5\;\mathrm{A}$/phase, and STM32G474 HRTIM1 digital control satisfied $\Delta V_{\mathrm{out,pp}} \le 40.0\;\mathrm{mV}$ at all eight boundary corners. Measured efficiency reached $81.45\%$ ($4.99\;\mathrm{V}\to 1.95\;\mathrm{V}, 5\;\mathrm{A}$), while calibrated loss modeling ($1.69\;\mathrm{pp}$ MAR) traced $4.46\;\mathrm{W}$ to 18~AWG winding DCR and $1.7\text{--}2.6\;\mathrm{W}$ to cables/shunts at $10\;\mathrm{A}$. Shorter heavy-gauge cabling with 14~AWG or bifilar windings, load-terminal Kelvin sensing with calibrated $V_{\mathrm{DDA}}$, INA241 active current sharing, and higher-bandwidth/current-mode control provide clear next-iteration upgrades.
+
+% ============================================================================
+\begin{thebibliography}{6}
+
+\bibitem{ece469manual}
+A.~Banerjee, ``04 Experiment 4: Real Components---Introduction to the Power Board (MOSFETs and Gate-Drive Circuits),'' \emph{ECE 469 Power Electronics Laboratory}, University of Illinois Urbana-Champaign, 2025.
+
+\bibitem{irlb3813}
+Infineon Technologies, ``IRLB3813PbF: 30~V Single N-Channel HEXFET Power MOSFET Datasheet,'' Doc.\ PD-97455.
+
+\bibitem{irfi1310n}
+Infineon Technologies, ``IRFI1310NPbF: 100~V Single N-Channel HEXFET Power MOSFET Datasheet.''
+
+\bibitem{ir2181}
+Infineon Technologies, ``IR2181 / IR21814: High and Low Side Driver Datasheet,'' Doc.\ PD60172.
+
+\bibitem{stm32rm}
+STMicroelectronics, ``RM0440: STM32G4 Series Advanced Arm-Based 32-Bit MCUs Reference Manual,'' Rev.~8, Feb.\ 2024.
+
+\bibitem{micrometals}
+Micrometals, Inc., \emph{Iron Powder Cores for Power Conversion Applications Catalog}, Issue~L, Anaheim, CA, Feb.\ 2007, pp.~12, 28, and~64.
+
+\end{thebibliography}
+
+% ============================================================================
+\clearpage
+\onecolumn
+\appendices
+\section{Lab Notebook Measurements}
+\label{app:notebook}
+
+Fig.~\ref{fig:lab_notebook} provides both pages of the original handwritten laboratory notebook recording all 18 closed-loop input/output voltage, current, and power measurements compiled in Table~\ref{tab:efficiency}.
+
+\begin{figure}[!htbp]
+\centering
+\subfloat[Nominal $V_{\mathrm{out}} = 1.0\;\mathrm{V}$ measurements (9 operating points)]{\includegraphics[page=1,trim=0 385 95 0,clip,width=0.64\textwidth]{assets/efficiency_table.pdf}}\\[8pt]
+\subfloat[Nominal $V_{\mathrm{out}} = 2.0\;\mathrm{V}$ measurements (9 operating points)]{\includegraphics[page=2,trim=0 385 95 0,clip,width=0.64\textwidth]{assets/efficiency_table.pdf}}
+\caption{Original handwritten laboratory notebook records of all 18 closed-loop efficiency measurements across $V_{\mathrm{in}} \in \{5, 8, 12\}\;\mathrm{V}$, $V_{\mathrm{out,nom}} \in \{1, 2\}\;\mathrm{V}$, and $I_{\mathrm{out}} \in \{5.0, 7.5, 10.0\}\;\mathrm{A}$ at $100\;\mathrm{kHz}$.}
+\label{fig:lab_notebook}
+\end{figure}
+
+\end{document}
